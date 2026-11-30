@@ -1,12 +1,13 @@
 /**
- * SILIT - camera and tracking bootstrap.
+ * SILIT - camera, tracking and classification bootstrap.
  *
- * Requests webcam access, attaches the stream to the video element, sizes
- * the overlay canvas and starts hand landmark tracking once the camera is
- * live. Classification attaches on top of the landmark callback.
+ * Requests webcam access, attaches the stream to the video element, sizes the
+ * overlay canvas, starts hand landmark tracking, then loads the classifier and
+ * attaches it to the landmark callback.
  */
 
 import { HandTracker } from './landmarks.js';
+import { Classifier } from './classifier.js';
 
 const el = {
   video: document.querySelector('#video'),
@@ -17,10 +18,15 @@ const el = {
   errorText: document.querySelector('#error-text'),
   retryButton: document.querySelector('#retry-button'),
   status: document.querySelector('#status'),
+  letter: document.querySelector('#current-letter'),
+  confidence: document.querySelector('#current-confidence'),
 };
+
+const EMPTY = '\u2014';
 
 let stream = null;
 let tracker = null;
+let classifier = null;
 
 function setStatus(text) {
   el.status.textContent = text;
@@ -57,11 +63,34 @@ function sizeOverlay() {
   el.overlay.height = videoHeight;
 }
 
-/** Receives the 21 landmarks (or null when no hand is visible). */
+/** Paint one prediction into the readout row. */
+function renderPrediction(prediction) {
+  if (!prediction) {
+    el.letter.textContent = EMPTY;
+    el.confidence.textContent = EMPTY;
+    return;
+  }
+  el.letter.textContent = prediction.label;
+  el.confidence.textContent = `${Math.round(prediction.confidence * 100)}%`;
+}
+
+/** Receives the 21 landmarks, or null when no hand is visible. */
 function onLandmarks(landmarks) {
-  // Placeholder until classification is wired in.
-  // landmarks === null means no hand in frame.
-  void landmarks;
+  if (!classifier) return;
+  renderPrediction(classifier.predict(landmarks));
+}
+
+async function startClassifier() {
+  classifier = new Classifier({ onStatus: setStatus });
+
+  try {
+    await classifier.init();
+  } catch (error) {
+    // web/model is produced by the build step, so it can be absent in a plain
+    // checkout. The camera keeps working; predictions stay off until it exists.
+    classifier = null;
+    setStatus(`Tracking (classifier not built: ${error.message})`);
+  }
 }
 
 async function startTracking() {
@@ -83,6 +112,8 @@ async function startTracking() {
 
   tracker.start();
   setStatus('Tracking');
+
+  await startClassifier();
 }
 
 async function startCamera() {
@@ -126,6 +157,7 @@ el.video.addEventListener('loadedmetadata', sizeOverlay);
 
 window.addEventListener('pagehide', () => {
   if (tracker) tracker.stop();
+  if (classifier) classifier.dispose();
   if (stream) {
     stream.getTracks().forEach((track) => track.stop());
   }
