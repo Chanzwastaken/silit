@@ -24,6 +24,9 @@ dist/
 model/asl_alphabet_train/
 model/processed_data/
 
+# Built by the deploy workflow from model/model_output/best_model.h5
+web/model/
+
 # OS files
 .DS_Store
 Thumbs.db
